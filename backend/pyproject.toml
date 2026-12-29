@@ -1,0 +1,9 @@
+[project]
+name = "uds-phase1-backend"
+version = "0.1.0"
+description = "Phase 1 UDS Scheme Import, Stage Tracking & Live Dashboard Backend"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
