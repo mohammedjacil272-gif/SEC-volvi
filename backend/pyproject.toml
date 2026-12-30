@@ -1,9 +1,42 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "uds-phase1-backend"
 version = "0.1.0"
 description = "Phase 1 UDS Scheme Import, Stage Tracking & Live Dashboard Backend"
 requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.30.0",
+    "sqlalchemy>=2.0.30",
+    "alembic>=1.13.0",
+    "psycopg[binary]>=3.2.0",
+    "pg8000>=1.31.2",
+    "pydantic>=2.7.0",
+    "pydantic-settings>=2.2.0",
+    "openpyxl>=3.1.2",
+    "argon2-cffi>=23.1.0",
+    "tzdata>=2024.1",
+    "PyJWT>=2.9.0",
+    "python-multipart>=0.0.12",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.2.0",
+    "httpx>=0.27.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*", "alembic*"]
+exclude = ["tests*", "*.tests*", "*.tests"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+markers = [
+    "postgres: tests that run against a live PostgreSQL 16 database",
+]
