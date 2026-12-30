@@ -131,3 +131,14 @@ Overall backend code quality is high: clean separation of concerns, consistent U
 5. **Skipped `tests/test_postgres_integration.py` When Postgres Env Vars Aren't Set** `[Verified from repo]`:
    - *Issue:* `test_postgres_audit_log_trigger_blocks_update_and_delete` and `test_postgres_partial_unique_index_and_scheme_composite_key` in `backend/tests/test_postgres_integration.py` are skipped (`2 skipped`) when neither `TEST_POSTGRES_URL` nor `DATABASE_URL` points to a `postgresql*` URL.
    - *Resolution:* Start PostgreSQL 16 via `docker compose up -d`, run `alembic upgrade head`, set `$env:TEST_POSTGRES_URL = "postgresql+pg8000://uds_user:uds_dev_password@localhost:5432/uds_phase1"`, and run `.\.venv\Scripts\python.exe -m pytest -v -m postgres`.
+
+---
+
+## Addendum: Seed Template Tracking (`is_temporary_template=True`)
+
+- **Location:** `backend/app/seeds/seed_data.py` (`SCHEME_TYPE_CODES`, `DEFAULT_TEMPLATE_SEQUENCES`, `GENERIC_900_SEQUENCE`, `seed_scheme_types()`).
+- **Current Behavior:** All 15 seeded `SchemeType` rows (`801`, `802`, `440`, `901`–`912`) are created with `is_temporary_template=True` and placeholder stage sequences from `S01`–`S31` (`seed_scheme_types`). Existing schema/seed compatibility is intentionally preserved.
+- **Pre-Submission / Go-Live Replacement Checklist:**
+  1. Confirm business-approved stage sequences, `parallel_group` values, `standard_days`, and `is_mandatory` flags per `scheme_type` (`801`, `802`, `440`, `901`–`912`) with operations.
+  2. Update templates via `PUT /admin/scheme-types/{scheme_type_id}/template-stages` (or update `seed_data.py` and flip `is_temporary_template=False` once approved).
+  3. Confirm real UDS Excel export column headers and status strings, then publish an operations-approved `ImportMappingProfile` version via `POST /admin/import-profiles/{profile_id}/versions`.

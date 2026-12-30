@@ -36,6 +36,10 @@ class Settings(BaseSettings):
     jwt_secret_key: str = ""
     jwt_algorithm: str = "HS256"
     jwt_expire_minutes: int = 480
+    max_upload_bytes: int = 10 * 1024 * 1024  # 10 MiB
+    login_rate_limit_enabled: bool = True
+    login_rate_limit_max_attempts: int = 10
+    login_rate_limit_window_seconds: int = 60
     seed_default_password: str = "ChangeMe!Phase1Dev"
 
     @model_validator(mode="after")

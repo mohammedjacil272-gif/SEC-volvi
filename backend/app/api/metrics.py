@@ -10,8 +10,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import StreamingResponse
 from openpyxl import Workbook
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import false, func, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.api.deps import get_current_user
 from app.api.serializers import compute_stage_breakdown_and_gaps, get_current_stage_codes
@@ -38,22 +38,31 @@ def _get_idle_threshold_hours(db: Session, override: float | None) -> float:
 
 
 def _load_scoped_schemes(db: Session, actor: User) -> list[Scheme]:
-    schemes = db.scalars(
-        select(Scheme).options(
-            selectinload(Scheme.assignments).selectinload(SchemeAssignment.stages)
+    stmt = select(Scheme).options(
+        selectinload(Scheme.assignments).selectinload(SchemeAssignment.stages)
+    )
+    if actor.role in CONTRACTOR_ROLES:
+        if actor.contractor_id is None:
+            return []
+        max_seq_subq = (
+            select(
+                SchemeAssignment.scheme_id,
+                func.max(SchemeAssignment.assignment_seq).label("max_seq"),
+            )
+            .group_by(SchemeAssignment.scheme_id)
+            .subquery()
         )
-    ).all()
-    if actor.role not in CONTRACTOR_ROLES:
-        return list(schemes)
-
-    scoped: list[Scheme] = []
-    for scheme in schemes:
-        if not scheme.assignments:
-            continue
-        latest = max(scheme.assignments, key=lambda a: a.assignment_seq)
-        if str(latest.contractor_id) == str(actor.contractor_id):
-            scoped.append(scheme)
-    return scoped
+        latest_asgn = aliased(SchemeAssignment)
+        stmt = (
+            stmt.join(max_seq_subq, max_seq_subq.c.scheme_id == Scheme.id)
+            .join(
+                latest_asgn,
+                (latest_asgn.scheme_id == Scheme.id)
+                & (latest_asgn.assignment_seq == max_seq_subq.c.max_seq),
+            )
+            .where(latest_asgn.contractor_id == actor.contractor_id)
+        )
+    return list(db.scalars(stmt).all())
 
 
 def _compute_analytics(
@@ -224,12 +233,17 @@ def _compute_analytics(
                     }
                 )
 
-    pending_cr_stmt = select(CorrectionRequest).where(CorrectionRequest.status == "PENDING")
+    pending_cr_stmt = select(func.count(CorrectionRequest.id)).where(
+        CorrectionRequest.status == "PENDING"
+    )
     if actor.role in CONTRACTOR_ROLES:
-        pending_cr_stmt = pending_cr_stmt.join(
-            SchemeAssignment, SchemeAssignment.id == CorrectionRequest.assignment_id
-        ).where(SchemeAssignment.contractor_id == actor.contractor_id)
-    pending_corrections = len(db.scalars(pending_cr_stmt).all())
+        if actor.contractor_id is None:
+            pending_cr_stmt = pending_cr_stmt.where(false())
+        else:
+            pending_cr_stmt = pending_cr_stmt.join(
+                SchemeAssignment, SchemeAssignment.id == CorrectionRequest.assignment_id
+            ).where(SchemeAssignment.contractor_id == actor.contractor_id)
+    pending_corrections = db.scalar(pending_cr_stmt) or 0
 
     def _avg(vals: list[float]) -> float:
         return round(sum(vals) / len(vals), 2) if vals else 0.0

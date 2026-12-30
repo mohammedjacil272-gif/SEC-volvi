@@ -8,6 +8,7 @@ from typing import Any
 
 from openpyxl import load_workbook
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm import Session
 
 from app.audit.writer import record_audit_event
@@ -58,25 +59,40 @@ class ImportPreviewResult:
 
 
 def acquire_commit_lock(db: Session, actor: User | None = None) -> SystemSetting:
-    """Acquire IMP-09 single-operator import commit lock."""
-    setting = db.scalar(
-        select(SystemSetting)
-        .where(SystemSetting.key == "import_commit_lock")
-        .with_for_update()
-    )
+    """Acquire IMP-09 single-operator import commit lock (fail-fast NOWAIT on PostgreSQL)."""
+    stmt = select(SystemSetting).where(SystemSetting.key == "import_commit_lock")
+    dialect_name = db.bind.dialect.name if db.bind is not None else ""
+    if dialect_name == "postgresql":
+        stmt = stmt.with_for_update(nowait=True)
+    else:
+        stmt = stmt.with_for_update()
+
+    try:
+        setting = db.scalar(stmt)
+    except OperationalError as exc:
+        raise ImportLockError(
+            "Import commit lock is held by another concurrent operation"
+        ) from exc
+
     actor_name = actor.username if actor else "system"
     now_iso = utc_now_minute().isoformat()
 
     if setting is None:
-        setting = SystemSetting(
-            key="import_commit_lock",
-            value={"locked": True, "locked_by": actor_name, "locked_at": now_iso},
-            description="IMP-09 single-operator import commit lock",
-            updated_by_user_id=actor.id if actor else None,
-        )
-        db.add(setting)
-        db.flush()
-        return setting
+        try:
+            with db.begin_nested():
+                setting = SystemSetting(
+                    key="import_commit_lock",
+                    value={"locked": True, "locked_by": actor_name, "locked_at": now_iso},
+                    description="IMP-09 single-operator import commit lock",
+                    updated_by_user_id=actor.id if actor else None,
+                )
+                db.add(setting)
+                db.flush()
+            return setting
+        except IntegrityError as exc:
+            raise ImportLockError(
+                "Import commit lock is held by another concurrent operation"
+            ) from exc
 
     current = dict(setting.value or {})
     if current.get("locked") and current.get("locked_by") != actor_name:

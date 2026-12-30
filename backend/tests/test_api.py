@@ -697,3 +697,119 @@ def test_admin_config_versioned_profiles_templates_and_audited_settings(
     assert audit.status_code == 200
     assert len(audit.json()) == 1
     assert audit.json()[0]["details"]["reason"] == "Updated SLA threshold"
+
+
+# ---------------------------------------------------------------------------
+# Hardening: upload size guard, login rate limit, lock contention, SQL scoping
+# ---------------------------------------------------------------------------
+
+
+def test_upload_oversized_file_returns_413(
+    api_client: TestClient,
+    login_headers,
+    monkeypatch,
+) -> None:
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("MAX_UPLOAD_BYTES", "64")
+    get_settings.cache_clear()
+    try:
+        headers = login_headers("import_op")
+        oversized = b"X" * 128
+        for endpoint in ("/imports/preview", "/imports/commit"):
+            resp = _upload_xlsx(api_client, endpoint, "big.xlsx", headers, data_bytes=oversized)
+            assert resp.status_code == 413, resp.text
+            assert "exceeds maximum allowed size" in resp.json()["detail"]
+    finally:
+        get_settings.cache_clear()
+
+
+def test_login_rate_limit_returns_429(
+    api_client: TestClient,
+    monkeypatch,
+) -> None:
+    from app.api.auth import reset_login_rate_limiter
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_ENABLED", "true")
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_MAX_ATTEMPTS", "2")
+    monkeypatch.setenv("LOGIN_RATE_LIMIT_WINDOW_SECONDS", "60")
+    get_settings.cache_clear()
+    reset_login_rate_limiter()
+    try:
+        for _ in range(2):
+            r = api_client.post("/auth/login", json={"username": "admin", "password": "wrong"})
+            assert r.status_code == 401
+
+        blocked = api_client.post("/auth/login", json={"username": "admin", "password": "wrong"})
+        assert blocked.status_code == 429
+        assert "Retry-After" in blocked.headers
+    finally:
+        reset_login_rate_limiter()
+        get_settings.cache_clear()
+
+
+def test_postgres_nowait_operational_error_maps_to_import_lock_409(
+    api_client: TestClient,
+    db_session: Session,
+    login_headers,
+    monkeypatch,
+) -> None:
+    from sqlalchemy.exc import OperationalError
+
+    headers = login_headers("import_op")
+    orig_scalar = db_session.scalar
+
+    def _raise_lock_contention(stmt, *args, **kwargs):
+        if "system_setting" in str(stmt):
+            raise OperationalError(
+                "SELECT ... FOR UPDATE NOWAIT", {}, Exception("could not obtain lock")
+            )
+        return orig_scalar(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", _raise_lock_contention)
+    resp = _upload_xlsx(api_client, "/imports/commit", "valid.xlsx", headers)
+    assert resp.status_code == 409, resp.text
+    assert "concurrent operation" in resp.json()["detail"]
+
+
+def test_list_schemes_and_dashboard_sql_filtering_and_scoping(
+    api_client: TestClient,
+    login_headers,
+) -> None:
+    _commit_valid(api_client, login_headers)
+    op_headers = login_headers("import_op")
+    # Reassign one scheme to C-BETA
+    r_re = _upload_xlsx(api_client, "/imports/commit", "reassign.xlsx", op_headers)
+    assert r_re.status_code == 200
+
+    admin_headers = login_headers("admin")
+    # Filter by contractor_code=C-BETA and reassigned_only=true
+    reassigned = api_client.get(
+        "/schemes",
+        params={"contractor_code": "C-BETA", "reassigned_only": "true"},
+        headers=admin_headers,
+    )
+    assert reassigned.status_code == 200
+    assert reassigned.json()["total"] >= 1
+    assert all(item["is_reassigned"] for item in reassigned.json()["items"])
+
+    # Search filter + pagination
+    searched = api_client.get(
+        "/schemes",
+        params={"search": "040", "limit": 1, "offset": 0},
+        headers=admin_headers,
+    )
+    assert searched.status_code == 200
+    assert len(searched.json()["items"]) <= 1
+
+    # Contractor B user only sees C-BETA schemes in both /schemes and /dashboard/kpis
+    b_headers = login_headers("contractor_b_user")
+    b_schemes = api_client.get("/schemes", headers=b_headers)
+    assert b_schemes.status_code == 200
+    assert b_schemes.json()["total"] >= 1
+    assert all(item["current_contractor_code"] == "C-BETA" for item in b_schemes.json()["items"])
+
+    b_kpis = api_client.get("/dashboard/kpis", headers=b_headers)
+    assert b_kpis.status_code == 200
+    assert b_kpis.json()["total_schemes"] == b_schemes.json()["total"]

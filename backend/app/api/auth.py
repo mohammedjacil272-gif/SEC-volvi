@@ -2,19 +2,55 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from collections import defaultdict, deque
+import threading
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user
 from app.api.schemas import LoginRequest, TokenResponse, UserResponse
 from app.audit.writer import record_audit_event
+from app.core.config import get_settings
 from app.core.security import create_access_token, verify_password
 from app.core.time_utils import format_riyadh
 from app.db.models import Contractor, User
 from app.db.session import get_db
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+
+_rate_limit_lock = threading.Lock()
+_login_attempts: dict[str, deque[float]] = defaultdict(deque)
+
+
+def reset_login_rate_limiter() -> None:
+    """Clear in-memory login rate-limit buckets (for tests)."""
+    with _rate_limit_lock:
+        _login_attempts.clear()
+
+
+def _check_login_rate_limit(client_key: str) -> None:
+    settings = get_settings()
+    if not settings.login_rate_limit_enabled:
+        return
+    max_attempts = max(1, settings.login_rate_limit_max_attempts)
+    window = max(1, settings.login_rate_limit_window_seconds)
+    now = time.monotonic()
+
+    with _rate_limit_lock:
+        bucket = _login_attempts[client_key]
+        while bucket and now - bucket[0] >= window:
+            bucket.popleft()
+        if len(bucket) >= max_attempts:
+            retry_after = max(1, int(window - (now - bucket[0])))
+            raise HTTPException(
+                status_code=429,
+                detail="Too many login attempts; please try again later",
+                headers={"Retry-After": str(retry_after)},
+            )
+        bucket.append(now)
 
 
 def _serialize_user(db: Session, user: User) -> UserResponse:
@@ -35,8 +71,14 @@ def _serialize_user(db: Session, user: User) -> UserResponse:
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(payload: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
+def login(
+    payload: LoginRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+) -> TokenResponse:
     """Authenticate with username + password (Argon2id) and issue a JWT."""
+    client_host = request.client.host if request.client else "unknown"
+    _check_login_rate_limit(f"{client_host}:{payload.username}")
     user = db.scalar(select(User).where(User.username == payload.username))
     if user is None or not user.is_active or not verify_password(payload.password, user.password_hash):
         raise HTTPException(

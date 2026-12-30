@@ -22,6 +22,7 @@ from app.api.schemas import (
     ImportUnlockRequest,
 )
 from app.audit.writer import record_audit_event
+from app.core.config import get_settings
 from app.core.security import UserRole
 from app.core.time_utils import format_riyadh
 from app.db.models import ImportBatch, SystemSetting, User
@@ -92,7 +93,21 @@ async def _read_upload(file: UploadFile) -> tuple[str, bytes]:
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Only .xlsx or .xlsm Excel files are supported",
         )
-    content = await file.read()
+    max_bytes = get_settings().max_upload_bytes
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > max_bytes:
+            raise HTTPException(
+                status_code=413,
+                detail=f"Uploaded Excel file exceeds maximum allowed size of {max_bytes} bytes",
+            )
+        chunks.append(chunk)
+    content = b"".join(chunks)
     if not content:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

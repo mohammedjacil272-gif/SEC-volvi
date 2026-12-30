@@ -96,6 +96,17 @@ def test_postgres_partial_unique_index_and_scheme_composite_key() -> None:
                 conn.execute(
                     text(
                         """
+                        INSERT INTO scheme_type (
+                            id, code, name, is_temporary_template, is_active, created_at, updated_at
+                        ) VALUES (:id, '801', 'Test Scheme Type 801', true, true, :now, :now)
+                        ON CONFLICT (code) DO NOTHING
+                        """
+                    ),
+                    {"id": uuid.uuid4(), "now": now},
+                )
+                conn.execute(
+                    text(
+                        """
                         INSERT INTO scheme (
                             id, scheme_no, scheme_type, lifecycle_status, created_at, updated_at
                         ) VALUES (:id, 'PG-TEST-040', '801', 'OPEN', :now, :now)

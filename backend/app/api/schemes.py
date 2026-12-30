@@ -5,8 +5,8 @@ from __future__ import annotations
 import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import false, func, or_, select
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.api.deps import get_current_user
 from app.api.schemas import (
@@ -83,8 +83,24 @@ def list_schemes(
     db: Session = Depends(get_db),
 ) -> SchemeListResponse:
     """List schemes with CON-11 markers, filters, and contractor-scope isolation."""
+    max_seq_subq = (
+        select(
+            SchemeAssignment.scheme_id,
+            func.max(SchemeAssignment.assignment_seq).label("max_seq"),
+        )
+        .group_by(SchemeAssignment.scheme_id)
+        .subquery()
+    )
+    latest_asgn = aliased(SchemeAssignment)
+
     stmt = (
         select(Scheme)
+        .outerjoin(max_seq_subq, max_seq_subq.c.scheme_id == Scheme.id)
+        .outerjoin(
+            latest_asgn,
+            (latest_asgn.scheme_id == Scheme.id)
+            & (latest_asgn.assignment_seq == max_seq_subq.c.max_seq),
+        )
         .options(
             selectinload(Scheme.assignments).selectinload(SchemeAssignment.stages)
         )
@@ -97,47 +113,53 @@ def list_schemes(
     if lifecycle_status:
         stmt = stmt.where(Scheme.lifecycle_status == lifecycle_status.strip().upper())
 
-    schemes = db.scalars(stmt).all()
+    # Strict AC-13 isolation for contractor roles pushed to SQL
+    if actor.role in CONTRACTOR_ROLES:
+        if actor.contractor_id is None:
+            stmt = stmt.where(false())
+        else:
+            stmt = stmt.where(latest_asgn.contractor_id == actor.contractor_id)
 
-    filtered: list[Scheme] = []
-    for scheme in schemes:
-        latest = _latest_assignment(scheme)
-        # Strict AC-13 isolation for contractor roles
-        if actor.role in CONTRACTOR_ROLES:
-            if not latest or str(latest.contractor_id) != str(actor.contractor_id):
-                continue
+    if contractor_code:
+        stmt = stmt.where(func.upper(latest_asgn.contractor_code) == contractor_code.strip().upper())
 
-        if contractor_code:
-            if not latest or latest.contractor_code.upper() != contractor_code.strip().upper():
-                continue
-        if reassigned_only and len(scheme.assignments) <= 1:
-            continue
-        if current_stage_code:
-            codes = get_current_stage_codes(latest)
-            if current_stage_code.strip().upper() not in {c.upper() for c in codes}:
-                continue
-        if search:
-            q = search.strip().lower()
-            haystack = " ".join(
-                filter(
-                    None,
-                    [
-                        scheme.scheme_no,
-                        scheme.scheme_type,
-                        scheme.title,
-                        scheme.location,
-                        latest.contractor_code if latest else None,
-                        latest.contractor_name if latest else None,
-                    ],
-                )
-            ).lower()
-            if q not in haystack:
-                continue
+    if reassigned_only:
+        reassigned_subq = (
+            select(SchemeAssignment.scheme_id)
+            .group_by(SchemeAssignment.scheme_id)
+            .having(func.count(SchemeAssignment.id) > 1)
+        )
+        stmt = stmt.where(Scheme.id.in_(reassigned_subq))
 
-        filtered.append(scheme)
+    if search:
+        q = f"%{search.strip().lower()}%"
+        stmt = stmt.where(
+            or_(
+                func.lower(Scheme.scheme_no).like(q),
+                func.lower(Scheme.scheme_type).like(q),
+                func.lower(func.coalesce(Scheme.title, "")).like(q),
+                func.lower(func.coalesce(Scheme.location, "")).like(q),
+                func.lower(func.coalesce(latest_asgn.contractor_code, "")).like(q),
+                func.lower(func.coalesce(latest_asgn.contractor_name, "")).like(q),
+            )
+        )
 
-    total = len(filtered)
-    page = filtered[offset : offset + limit]
+    if current_stage_code:
+        # Stage-code matching inspects IN_PROGRESS / next-eligible stages on latest assignment
+        target_code = current_stage_code.strip().upper()
+        candidates = db.scalars(stmt).all()
+        filtered = [
+            s
+            for s in candidates
+            if target_code in {c.upper() for c in get_current_stage_codes(_latest_assignment(s))}
+        ]
+        total = len(filtered)
+        page = filtered[offset : offset + limit]
+    else:
+        count_stmt = select(func.count()).select_from(stmt.order_by(None).subquery())
+        total = db.scalar(count_stmt) or 0
+        page = list(db.scalars(stmt.offset(offset).limit(limit)).all())
+
     return SchemeListResponse(
         total=total,
         limit=limit,

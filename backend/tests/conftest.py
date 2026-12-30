@@ -12,6 +12,7 @@ from sqlalchemy import create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from app.api.auth import reset_login_rate_limiter
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db import models  # noqa: F401
@@ -59,6 +60,7 @@ def api_client(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> Generato
     monkeypatch.setenv("JWT_SECRET_KEY", "test-secret-key-for-pytest-only-32bytes!")
     monkeypatch.setenv("APP_ENV", "test")
     get_settings.cache_clear()
+    reset_login_rate_limiter()
 
     app = create_app()
 
@@ -69,6 +71,7 @@ def api_client(db_session: Session, monkeypatch: pytest.MonkeyPatch) -> Generato
     with TestClient(app) as client:
         yield client
     app.dependency_overrides.clear()
+    reset_login_rate_limiter()
     get_settings.cache_clear()
 
 
