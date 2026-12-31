@@ -1,6 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
 import {
-  BookOpen,
   FileCheck2,
   FolderKanban,
   History,
@@ -85,15 +84,6 @@ export const NAV_ITEMS: readonly NavItem[] = [
     icon: ListChecks,
     allowedRoles: INTERNAL_READ_ROLES,
     phase: 'P3',
-  },
-  {
-    id: 'uds-reference-import',
-    path: '/admin/reference-import',
-    label: 'UDS Reference Import',
-    section: 'secondary',
-    icon: BookOpen,
-    allowedRoles: INTERNAL_READ_ROLES,
-    phase: 'P1',
   },
   {
     id: 'correction-requests',

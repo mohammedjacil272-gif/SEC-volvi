@@ -12,7 +12,6 @@ import { ExcelImportsPage } from './pages/ExcelImportsPage'
 import { LoginPage } from './pages/LoginPage'
 import { SchemeDetailPage } from './pages/SchemeDetailPage'
 import { SchemesListPage } from './pages/SchemesListPage'
-import { UdsReferenceImportPage } from './pages/UdsReferenceImportPage'
 
 const OverviewPage = lazy(() => import('./pages/OverviewPage'))
 const StageMasterPage = lazy(() => import('./pages/admin/StageMasterPage'))
@@ -131,21 +130,6 @@ export default function App() {
                   <LazyPage>
                     <TemplatesPage />
                   </LazyPage>
-                </RoleRoute>
-              }
-            />
-            <Route
-              path="/admin/reference-import"
-              element={
-                <RoleRoute
-                  allowedRoles={[
-                    'ADMIN',
-                    'IMPORT_OPERATOR',
-                    'CLIENT_SUPERVISOR',
-                    'VIEWER',
-                  ]}
-                >
-                  <UdsReferenceImportPage />
                 </RoleRoute>
               }
             />
