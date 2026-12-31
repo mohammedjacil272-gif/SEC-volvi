@@ -19,6 +19,8 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Pie,
+  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -314,20 +316,23 @@ export default function OverviewPage() {
               </Link>
 
               {!contractor ? (
-                <div className="p-gutter-lg flex flex-col gap-1">
+                <Link
+                  to="/schemes"
+                  className="group p-gutter-lg hover:bg-light-surface-container-low/50 transition-colors duration-hover flex flex-col gap-1"
+                >
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant">
-                      Active Contractors
+                      Reassigned Schemes
                     </span>
                     <span className="w-2 h-2 rounded-full bg-brand-cyan" />
                   </div>
                   <div className="font-mono text-[28px] leading-tight font-semibold text-light-on-surface tabular-nums">
-                    <AnimatedNumber value={data.contractorComparison.length} />
+                    <AnimatedNumber value={data.kpis.reassigned_schemes} />
                   </div>
                   <span className="font-mono text-[11px] text-light-on-surface-variant">
-                    {data.kpis.reassigned_schemes} reassigned scheme(s)
+                    CON-11 · {data.contractorComparison.length} active contractor(s)
                   </span>
-                </div>
+                </Link>
               ) : (
                 <Link
                   to="/schemes"
@@ -597,10 +602,78 @@ export default function OverviewPage() {
             </article>
           </section>
 
-          {/* Band 3: 3-Column Analytics Matrix */}
-          <section className="border border-light-outline-variant rounded-xs bg-light-surface grid grid-cols-1 lg:grid-cols-12 divide-y lg:divide-y-0 lg:divide-x divide-light-outline-variant overflow-hidden">
+          {/* Band 4: Four-Column Analytical Matrix (Hairline-Divided) */}
+          <section className="border border-light-outline-variant rounded-xs bg-light-surface grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 lg:divide-x divide-light-outline-variant overflow-hidden">
+            {/* Status Summary: Thin Single-Stroke Circular Progress Ring */}
+            <article className="p-gutter-lg flex flex-col gap-gutter-md">
+              <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
+                <h3 className="font-headline text-headline-sm text-light-on-surface">
+                  Status Summary
+                </h3>
+                <span className="font-mono text-[11px] text-light-on-surface-variant">
+                  {data.kpis.total_schemes} total
+                </span>
+              </header>
+
+              {(() => {
+                const statusPie = [
+                  { name: 'Open', value: data.kpis.open_schemes, color: BRAND.blue },
+                  { name: 'Closed', value: data.kpis.closed_schemes, color: BRAND.green },
+                  { name: 'Cancelled', value: data.kpis.cancelled_schemes, color: BRAND.red },
+                ]
+                const denom = Math.max(1, data.kpis.total_schemes)
+                return (
+                  <div className="flex flex-col items-center gap-gutter-sm">
+                    <div className="h-40 w-full relative">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={statusPie}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={48}
+                            outerRadius={58}
+                            strokeWidth={0}
+                          >
+                            {statusPie.map((entry) => (
+                              <Cell key={entry.name} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            contentStyle={{
+                              borderRadius: '4px',
+                              border: `1px solid ${BRAND.grid}`,
+                              fontSize: '12px',
+                            }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                    </div>
+                    <div className="w-full flex flex-col gap-1 text-[12px]">
+                      {statusPie.map((s) => (
+                        <div key={s.name} className="flex items-center justify-between">
+                          <span className="inline-flex items-center gap-1.5 text-light-on-surface">
+                            <span
+                              className="w-2 h-2 rounded-full"
+                              style={{ backgroundColor: s.color }}
+                            />
+                            {s.name}
+                          </span>
+                          <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant">
+                            {s.value} ({((s.value / denom) * 100).toFixed(1)}%)
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })()}
+            </article>
+
             {/* Aging & SLA Matrix */}
-            <article className="lg:col-span-4 p-gutter-lg flex flex-col gap-gutter-md">
+            <article className="p-gutter-lg flex flex-col gap-gutter-md">
               <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
                 <h3 className="font-headline text-headline-sm text-light-on-surface">
                   Aging &amp; SLA Matrix
@@ -660,7 +733,7 @@ export default function OverviewPage() {
             </article>
 
             {/* Stage Distribution */}
-            <article className="lg:col-span-4 p-gutter-lg flex flex-col gap-gutter-md">
+            <article className="p-gutter-lg flex flex-col gap-gutter-md">
               <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
                 <h3 className="font-headline text-headline-sm text-light-on-surface">
                   Stage Distribution
@@ -719,7 +792,7 @@ export default function OverviewPage() {
 
             {/* Contractor Ledger (Internal Roles) or Idle Transitions (Contractors) */}
             {!contractor ? (
-              <article className="lg:col-span-4 p-gutter-lg flex flex-col gap-gutter-md">
+              <article className="p-gutter-lg flex flex-col gap-gutter-md">
                 <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
                   <h3 className="font-headline text-headline-sm text-light-on-surface">
                     Contractor Ledger
@@ -773,7 +846,7 @@ export default function OverviewPage() {
                 )}
               </article>
             ) : (
-              <article className="lg:col-span-4 p-gutter-lg flex flex-col gap-gutter-md">
+              <article className="p-gutter-lg flex flex-col gap-gutter-md">
                 <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
                   <h3 className="font-headline text-headline-sm text-light-on-surface">
                     Idle Gaps by Transition
