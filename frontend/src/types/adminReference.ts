@@ -4,7 +4,6 @@ export interface StageMasterResponse {
   name: string
   default_standard_days: number
   default_is_mandatory: boolean
-  is_active?: boolean
   category: string | null
   description: string | null
 }

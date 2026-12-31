@@ -4,7 +4,6 @@ import type {
   AvgStageDurationItem,
   ContractorComparisonItem,
   DailyIntakeItem,
-  DashboardFilters,
   DashboardKpis,
   DashboardSnapshot,
   IdleExceptionItem,
@@ -12,34 +11,15 @@ import type {
   SchemesByStageItem,
 } from '../types/dashboard'
 
-function buildDashboardParams(
-  thresholdHours?: number,
-  filters?: DashboardFilters,
-): Record<string, string | number> | undefined {
-  const params: Record<string, string | number> = {}
-  if (typeof thresholdHours === 'number') params.threshold_hours = thresholdHours
-  if (filters) {
-    if (filters.scheme_type?.trim()) params.scheme_type = filters.scheme_type.trim()
-    if (filters.contractor_code?.trim()) params.contractor_code = filters.contractor_code.trim()
-    if (filters.district?.trim()) params.district = filters.district.trim()
-    if (filters.current_stage?.trim()) params.current_stage = filters.current_stage.trim()
-    if (filters.scheme_status?.trim()) params.scheme_status = filters.scheme_status.trim()
-    if (filters.created_from?.trim()) params.created_from = filters.created_from.trim()
-    if (filters.created_to?.trim()) params.created_to = filters.created_to.trim()
-    if (filters.stage_start_from?.trim()) params.stage_start_from = filters.stage_start_from.trim()
-    if (filters.stage_start_to?.trim()) params.stage_start_to = filters.stage_start_to.trim()
-  }
-  return Object.keys(params).length > 0 ? params : undefined
-}
-
 export const dashboardApi = {
   async fetchAll(
     thresholdHours?: number,
     signal?: AbortSignal,
-    filters?: DashboardFilters,
   ): Promise<DashboardSnapshot> {
-    const thresholdParams = buildDashboardParams(thresholdHours, filters)
-    const filterParams = buildDashboardParams(undefined, filters)
+    const thresholdParams =
+      typeof thresholdHours === 'number'
+        ? { threshold_hours: thresholdHours }
+        : undefined
 
     const [
       kpis,
@@ -58,22 +38,15 @@ export const dashboardApi = {
         })
         .then((r) => r.data),
       apiClient
-        .get<SchemesByStageItem[]>('/dashboard/schemes-by-stage', {
-          params: filterParams,
-          signal,
-        })
+        .get<SchemesByStageItem[]>('/dashboard/schemes-by-stage', { signal })
         .then((r) => r.data),
       apiClient
         .get<AvgStageDurationItem[]>('/dashboard/avg-stage-duration', {
-          params: filterParams,
           signal,
         })
         .then((r) => r.data),
       apiClient
-        .get<IdleGapTransitionItem[]>('/dashboard/idle-gaps', {
-          params: filterParams,
-          signal,
-        })
+        .get<IdleGapTransitionItem[]>('/dashboard/idle-gaps', { signal })
         .then((r) => r.data),
       apiClient
         .get<IdleExceptionItem[]>('/dashboard/idle-exceptions', {
@@ -83,21 +56,14 @@ export const dashboardApi = {
         .then((r) => r.data),
       apiClient
         .get<ContractorComparisonItem[]>('/dashboard/contractor-comparison', {
-          params: filterParams,
           signal,
         })
         .then((r) => r.data),
       apiClient
-        .get<DailyIntakeItem[]>('/dashboard/daily-intake', {
-          params: filterParams,
-          signal,
-        })
+        .get<DailyIntakeItem[]>('/dashboard/daily-intake', { signal })
         .then((r) => r.data),
       apiClient
-        .get<AgingBandItem[]>('/dashboard/aging-bands', {
-          params: filterParams,
-          signal,
-        })
+        .get<AgingBandItem[]>('/dashboard/aging-bands', { signal })
         .then((r) => r.data),
     ])
 
@@ -113,9 +79,12 @@ export const dashboardApi = {
     }
   },
 
-  async exportXlsx(thresholdHours?: number, filters?: DashboardFilters): Promise<void> {
+  async exportXlsx(thresholdHours?: number): Promise<void> {
     const response = await apiClient.get<Blob>('/dashboard/export.xlsx', {
-      params: buildDashboardParams(thresholdHours, filters),
+      params:
+        typeof thresholdHours === 'number'
+          ? { threshold_hours: thresholdHours }
+          : undefined,
       responseType: 'blob',
     })
 

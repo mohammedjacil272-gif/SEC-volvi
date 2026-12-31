@@ -392,7 +392,6 @@ class StageMasterCreate(BaseModel):
     name: str = Field(min_length=1, max_length=128)
     default_standard_days: int = Field(default=5, ge=1)
     default_is_mandatory: bool = True
-    is_active: bool = True
     category: str | None = None
     description: str | None = None
 
@@ -401,7 +400,6 @@ class StageMasterUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=128)
     default_standard_days: int | None = Field(default=None, ge=1)
     default_is_mandatory: bool | None = None
-    is_active: bool | None = None
     category: str | None = None
     description: str | None = None
 
@@ -414,7 +412,6 @@ class StageMasterResponse(BaseModel):
     name: str
     default_standard_days: int
     default_is_mandatory: bool
-    is_active: bool = True
     category: str | None = None
     description: str | None = None
 

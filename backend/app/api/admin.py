@@ -28,8 +28,7 @@ from app.api.schemas import (
 from app.api.serializers import serialize_audit_entry
 from app.audit.writer import record_audit_event
 from app.core.security import UserRole
-from datetime import date, datetime, time, timezone
-from app.core.time_utils import RIYADH_TZ, format_riyadh
+from app.core.time_utils import format_riyadh
 from app.db.models import (
     AuditLog,
     ImportMappingProfile,
@@ -295,7 +294,6 @@ def create_master_stage(
         name=payload.name.strip(),
         default_standard_days=payload.default_standard_days,
         default_is_mandatory=payload.default_is_mandatory,
-        is_active=payload.is_active,
         category=payload.category,
         description=payload.description,
     )
@@ -550,8 +548,6 @@ def query_audit_log(
     entity_id: str | None = Query(default=None),
     scheme_id: uuid.UUID | None = Query(default=None),
     actor_username: str | None = Query(default=None),
-    date_from: str | None = Query(default=None),
-    date_to: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     offset: int = Query(default=0, ge=0),
     _actor: User = Depends(require_roles(UserRole.ADMIN, UserRole.CLIENT_SUPERVISOR)),
@@ -568,20 +564,6 @@ def query_audit_log(
         stmt = stmt.where(AuditLog.scheme_id == scheme_id)
     if actor_username:
         stmt = stmt.where(AuditLog.actor_username == actor_username.strip())
-    if date_from:
-        try:
-            d_from = date.fromisoformat(date_from.strip())
-            start_utc = datetime.combine(d_from, time.min, tzinfo=RIYADH_TZ).astimezone(timezone.utc)
-            stmt = stmt.where(AuditLog.occurred_at >= start_utc)
-        except ValueError:
-            raise HTTPException(status_code=422, detail="Invalid date_from format; expected YYYY-MM-DD")
-    if date_to:
-        try:
-            d_to = date.fromisoformat(date_to.strip())
-            end_utc = datetime.combine(d_to, time.max, tzinfo=RIYADH_TZ).astimezone(timezone.utc)
-            stmt = stmt.where(AuditLog.occurred_at <= end_utc)
-        except ValueError:
-            raise HTTPException(status_code=422, detail="Invalid date_to format; expected YYYY-MM-DD")
 
     entries = db.scalars(stmt.offset(offset).limit(limit)).all()
     return [serialize_audit_entry(e) for e in entries]

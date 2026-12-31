@@ -109,18 +109,6 @@ export default function StageMasterPage() {
     }
   }
 
-  async function handleToggleActive(stage: StageMasterResponse) {
-    if (!isAdmin) return
-    const nextActive = stage.is_active === false
-    try {
-      await adminApi.updateStage(stage.id, { is_active: nextActive })
-      setToast(`Stage ${stage.code} ${nextActive ? 'activated' : 'deactivated'}.`)
-      await loadStages()
-    } catch {
-      setError(`Failed to update stage ${stage.code} status.`)
-    }
-  }
-
   return (
     <div className="animate-reveal flex flex-col gap-gutter-lg">
       <header className="flex flex-wrap items-center justify-between gap-gutter-md">
@@ -188,7 +176,6 @@ export default function StageMasterPage() {
                 <th className="px-gutter-md py-2.5 font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant">Category</th>
                 <th className="px-gutter-md py-2.5 font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant text-right">Std Days</th>
                 <th className="px-gutter-md py-2.5 font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant">Requirement</th>
-                <th className="px-gutter-md py-2.5 font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant">Status</th>
                 {isAdmin && (
                   <th className="px-gutter-lg py-2.5 font-mono text-[11px] uppercase tracking-wider text-light-on-surface-variant text-right">Actions</th>
                 )}
@@ -198,14 +185,14 @@ export default function StageMasterPage() {
               {isLoading ? (
                 Array.from({ length: 5 }).map((_, i) => (
                   <tr key={i}>
-                    <td colSpan={isAdmin ? 7 : 6} className="px-gutter-lg py-3">
+                    <td colSpan={isAdmin ? 6 : 5} className="px-gutter-lg py-3">
                       <div className="h-4 w-48 rounded-xs skeleton-shimmer" />
                     </td>
                   </tr>
                 ))
               ) : stages.length === 0 ? (
                 <tr>
-                  <td colSpan={isAdmin ? 7 : 6} className="px-gutter-xl py-10 text-center text-body-sm text-light-on-surface-variant">
+                  <td colSpan={isAdmin ? 6 : 5} className="px-gutter-xl py-10 text-center text-body-sm text-light-on-surface-variant">
                     No stages configured in Stage Master.
                   </td>
                 </tr>
@@ -221,20 +208,8 @@ export default function StageMasterPage() {
                         {s.default_is_mandatory ? 'MANDATORY' : 'OPTIONAL'}
                       </span>
                     </td>
-                    <td className="px-gutter-md py-2">
-                      <span className={`px-2 py-0.5 rounded-xs font-mono text-[10px] ${s.is_active === false ? 'bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant' : 'bg-light-tertiary-container text-light-on-tertiary-container'}`}>
-                        {s.is_active === false ? 'INACTIVE' : 'ACTIVE'}
-                      </span>
-                    </td>
                     {isAdmin && (
-                      <td className="px-gutter-lg py-2 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => void handleToggleActive(s)}
-                          className="mr-2 px-2 py-1 rounded-xs border border-light-outline-variant font-mono text-[10px] text-light-on-surface hover:bg-light-surface-container-low"
-                        >
-                          {s.is_active === false ? 'Activate' : 'Deactivate'}
-                        </button>
+                      <td className="px-gutter-lg py-2 text-right">
                         <button
                           type="button"
                           onClick={() => openEdit(s)}

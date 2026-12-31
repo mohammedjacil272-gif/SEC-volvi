@@ -100,8 +100,6 @@ export const adminApi = {
     if (params.scheme_id?.trim()) clean.scheme_id = params.scheme_id.trim()
     if (params.actor_username?.trim())
       clean.actor_username = params.actor_username.trim()
-    if (params.date_from?.trim()) clean.date_from = params.date_from.trim()
-    if (params.date_to?.trim()) clean.date_to = params.date_to.trim()
     if (typeof params.limit === 'number') clean.limit = params.limit
     if (typeof params.offset === 'number') clean.offset = params.offset
 
