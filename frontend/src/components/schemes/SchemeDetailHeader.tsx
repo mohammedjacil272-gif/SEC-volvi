@@ -126,31 +126,54 @@ export function SchemeDetailHeader({
 
           <div className="flex flex-wrap items-center gap-gutter-lg">
             {scheme.metrics ? (
-              <div className="flex items-center gap-gutter-lg border border-light-outline-variant rounded-xs bg-light-surface-container-low/40 px-gutter-md py-gutter-xs">
-                <div>
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-light-on-surface-variant">
-                    Lifecycle
+              <div className="flex flex-col gap-1.5 border border-light-outline-variant rounded-xs bg-light-surface-container-low/40 px-gutter-md py-gutter-xs min-w-[240px]">
+                <div className="flex items-center gap-gutter-lg">
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-light-on-surface-variant">
+                      Lifecycle
+                    </div>
+                    <div
+                      dir="ltr"
+                      className="font-mono text-mono-md text-light-on-surface font-semibold tabular-nums"
+                    >
+                      {scheme.metrics.lifecycle_formatted}
+                    </div>
                   </div>
-                  <div
-                    dir="ltr"
-                    className="font-mono text-mono-md text-light-on-surface font-semibold tabular-nums"
-                  >
-                    {scheme.metrics.lifecycle_formatted}
+                  <div className="h-6 w-px bg-light-outline-variant" />
+                  <div>
+                    <div className="font-mono text-[10px] uppercase tracking-wider text-light-on-surface-variant">
+                      Active / Idle
+                    </div>
+                    <div
+                      dir="ltr"
+                      className="font-mono text-mono-sm text-light-on-surface tabular-nums"
+                    >
+                      {scheme.metrics.active_formatted} /{' '}
+                      {scheme.metrics.idle_formatted}
+                    </div>
                   </div>
                 </div>
-                <div className="h-6 w-px bg-light-outline-variant" />
-                <div>
-                  <div className="font-mono text-[10px] uppercase tracking-wider text-light-on-surface-variant">
-                    Active / Idle
-                  </div>
+                {scheme.metrics.lifecycle_hours > 0 && (
                   <div
-                    dir="ltr"
-                    className="font-mono text-mono-sm text-light-on-surface tabular-nums"
+                    className="h-1.5 w-full rounded-xs bg-light-surface-container overflow-hidden flex"
+                    aria-label="Lifecycle Active vs Idle proportion"
                   >
-                    {scheme.metrics.active_formatted} /{' '}
-                    {scheme.metrics.idle_formatted}
+                    <div
+                      className="h-full bg-brand-blue transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, (scheme.metrics.active_hours / scheme.metrics.lifecycle_hours) * 100)}%`,
+                      }}
+                      title={`Active: ${scheme.metrics.active_formatted}`}
+                    />
+                    <div
+                      className="h-full idle-hatch transition-all duration-300"
+                      style={{
+                        width: `${Math.min(100, (scheme.metrics.idle_hours / scheme.metrics.lifecycle_hours) * 100)}%`,
+                      }}
+                      title={`Idle: ${scheme.metrics.idle_formatted}`}
+                    />
                   </div>
-                </div>
+                )}
               </div>
             ) : (
               <div className="px-gutter-md py-gutter-xs border border-light-outline-variant rounded-xs bg-light-surface-container-low/40 font-mono text-[11px] text-light-on-surface-variant">

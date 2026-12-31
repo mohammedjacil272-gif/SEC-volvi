@@ -18,9 +18,6 @@ import {
   Bar,
   BarChart,
   CartesianGrid,
-  Cell,
-  Pie,
-  PieChart,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -602,9 +599,9 @@ export default function OverviewPage() {
             </article>
           </section>
 
-          {/* Band 4: Four-Column Analytical Matrix (Hairline-Divided) */}
-          <section className="border border-light-outline-variant rounded-xs bg-light-surface grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 divide-y md:divide-y-0 lg:divide-x divide-light-outline-variant overflow-hidden">
-            {/* Status Summary: Thin Single-Stroke Circular Progress Ring */}
+          {/* SEC-06: Three-Column Analytical Matrix (Hairline-Divided) */}
+          <section className="border border-light-outline-variant rounded-xs bg-light-surface grid grid-cols-1 lg:grid-cols-3 divide-y lg:divide-y-0 lg:divide-x divide-light-outline-variant overflow-hidden">
+            {/* Status Summary: Engineering Proportion Bar + Tabular Readout */}
             <article className="p-gutter-lg flex flex-col gap-gutter-md">
               <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
                 <h3 className="font-headline text-headline-sm text-light-on-surface">
@@ -616,45 +613,31 @@ export default function OverviewPage() {
               </header>
 
               {(() => {
-                const statusPie = [
+                const statusRows = [
                   { name: 'Open', value: data.kpis.open_schemes, color: BRAND.blue },
                   { name: 'Closed', value: data.kpis.closed_schemes, color: BRAND.green },
                   { name: 'Cancelled', value: data.kpis.cancelled_schemes, color: BRAND.red },
                 ]
                 const denom = Math.max(1, data.kpis.total_schemes)
                 return (
-                  <div className="flex flex-col items-center gap-gutter-sm">
-                    <div className="h-40 w-full relative">
-                      <ResponsiveContainer width="100%" height="100%">
-                        <PieChart>
-                          <Pie
-                            data={statusPie}
-                            dataKey="value"
-                            nameKey="name"
-                            cx="50%"
-                            cy="50%"
-                            innerRadius={48}
-                            outerRadius={58}
-                            strokeWidth={0}
-                          >
-                            {statusPie.map((entry) => (
-                              <Cell key={entry.name} fill={entry.color} />
-                            ))}
-                          </Pie>
-                          <Tooltip
-                            contentStyle={{
-                              borderRadius: '4px',
-                              border: `1px solid ${BRAND.grid}`,
-                              fontSize: '12px',
-                            }}
-                          />
-                        </PieChart>
-                      </ResponsiveContainer>
+                  <div className="flex flex-col gap-gutter-md">
+                    <div className="h-3 w-full rounded-xs bg-light-surface-container overflow-hidden flex">
+                      {statusRows.map((s) => (
+                        <div
+                          key={s.name}
+                          className="h-full transition-all duration-300"
+                          style={{
+                            width: `${(s.value / denom) * 100}%`,
+                            backgroundColor: s.color,
+                          }}
+                          title={`${s.name}: ${s.value}`}
+                        />
+                      ))}
                     </div>
-                    <div className="w-full flex flex-col gap-1 text-[12px]">
-                      {statusPie.map((s) => (
-                        <div key={s.name} className="flex items-center justify-between">
-                          <span className="inline-flex items-center gap-1.5 text-light-on-surface">
+                    <div className="w-full divide-y divide-light-outline-variant/60 text-[12px]">
+                      {statusRows.map((s) => (
+                        <div key={s.name} className="py-2 flex items-center justify-between">
+                          <span className="inline-flex items-center gap-2 text-light-on-surface">
                             <span
                               className="w-2 h-2 rounded-full"
                               style={{ backgroundColor: s.color }}
@@ -662,7 +645,7 @@ export default function OverviewPage() {
                             {s.name}
                           </span>
                           <span className="font-mono text-mono-sm tabular-nums text-light-on-surface-variant">
-                            {s.value} ({((s.value / denom) * 100).toFixed(1)}%)
+                            <strong className="text-light-on-surface">{s.value}</strong> ({((s.value / denom) * 100).toFixed(1)}%)
                           </span>
                         </div>
                       ))}
@@ -670,66 +653,6 @@ export default function OverviewPage() {
                   </div>
                 )
               })()}
-            </article>
-
-            {/* Aging & SLA Matrix */}
-            <article className="p-gutter-lg flex flex-col gap-gutter-md">
-              <header className="flex items-center justify-between border-b border-light-outline-variant pb-gutter-xs">
-                <h3 className="font-headline text-headline-sm text-light-on-surface">
-                  Aging &amp; SLA Matrix
-                </h3>
-                <span className="font-mono text-[11px] text-light-on-surface-variant">
-                  Open schemes
-                </span>
-              </header>
-
-              <div className="h-56 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart
-                    data={data.agingBands}
-                    margin={{ top: 8, right: 8, left: -20, bottom: 0 }}
-                  >
-                    <CartesianGrid
-                      strokeDasharray="3 3"
-                      stroke={BRAND.grid}
-                      vertical={false}
-                    />
-                    <XAxis
-                      dataKey="band"
-                      tick={{ fontSize: 11, fill: BRAND.slate }}
-                      axisLine={{ stroke: BRAND.grid }}
-                      tickLine={false}
-                    />
-                    <YAxis
-                      allowDecimals={false}
-                      tick={{ fontSize: 11, fill: BRAND.slate }}
-                      axisLine={false}
-                      tickLine={false}
-                    />
-                    <Tooltip
-                      contentStyle={{
-                        borderRadius: '4px',
-                        border: `1px solid ${BRAND.grid}`,
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="count" name="Schemes" radius={[2, 2, 0, 0]}>
-                      {data.agingBands.map((entry, idx) => (
-                        <Cell
-                          key={entry.band}
-                          fill={
-                            idx >= 4
-                              ? BRAND.red
-                              : idx >= 3
-                                ? BRAND.amber
-                                : BRAND.cyan
-                          }
-                        />
-                      ))}
-                    </Bar>
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
             </article>
 
             {/* Stage Distribution */}

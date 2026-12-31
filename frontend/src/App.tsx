@@ -1,5 +1,6 @@
 import { lazy, Suspense, type ReactNode } from 'react'
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import { MotionConfig } from 'motion/react'
 import { AppShell } from './components/AppShell'
 import {
   ProtectedRoute,
@@ -37,7 +38,8 @@ function LazyPage({ children }: { children: ReactNode }) {
 
 export default function App() {
   return (
-    <AuthProvider>
+    <MotionConfig reducedMotion="user">
+      <AuthProvider>
       <BrowserRouter>
         <Routes>
           <Route
@@ -173,5 +175,6 @@ export default function App() {
         </Routes>
       </BrowserRouter>
     </AuthProvider>
+    </MotionConfig>
   )
 }
