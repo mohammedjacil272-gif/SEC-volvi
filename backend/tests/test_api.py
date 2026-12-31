@@ -813,3 +813,50 @@ def test_list_schemes_and_dashboard_sql_filtering_and_scoping(
     b_kpis = api_client.get("/dashboard/kpis", headers=b_headers)
     assert b_kpis.status_code == 200
     assert b_kpis.json()["total_schemes"] == b_schemes.json()["total"]
+
+
+def test_api_early_close_contractor_supervisor_rbac(
+    api_client: TestClient,
+    login_headers,
+) -> None:
+    _commit_valid(api_client, login_headers)
+    a_sup_headers = login_headers("contractor_a_sup")
+    a_user_headers = login_headers("contractor_a_user")
+    op_headers = login_headers("import_op")
+
+    # Non-supervisor role gets 403
+    detail_040 = _get_scheme_detail_by_key(api_client, a_sup_headers, "040", "801")
+    assert (
+        api_client.post(
+            f"/schemes/{detail_040['id']}/early-close",
+            json={"reason": "Not supervisor"},
+            headers=a_user_headers,
+        ).status_code
+        == 403
+    )
+
+    # Same-company CONTRACTOR_SUPERVISOR gets 200
+    ok = api_client.post(
+        f"/schemes/{detail_040['id']}/early-close",
+        json={"reason": "Approved contractor early close"},
+        headers=a_sup_headers,
+    )
+    assert ok.status_code == 200, ok.text
+    assert ok.json()["lifecycle_status"] == "CLOSED"
+
+    # Cross-company CONTRACTOR_SUPERVISOR gets 403 on an open C-BETA scheme
+    beta_schemes = api_client.get(
+        "/schemes",
+        params={"contractor_code": "C-BETA", "lifecycle_status": "OPEN"},
+        headers=op_headers,
+    ).json()["items"]
+    assert len(beta_schemes) >= 1
+    beta_scheme_id = beta_schemes[0]["id"]
+    assert (
+        api_client.post(
+            f"/schemes/{beta_scheme_id}/early-close",
+            json={"reason": "Cross-company attempt"},
+            headers=a_sup_headers,
+        ).status_code
+        == 403
+    )

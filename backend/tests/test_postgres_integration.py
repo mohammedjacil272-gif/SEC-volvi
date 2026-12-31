@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine, text
-from sqlalchemy.exc import DBAPIError, IntegrityError
+from sqlalchemy.exc import DBAPIError, IntegrityError, ProgrammingError
 
 from app.core.time_utils import utc_now_minute
 
@@ -208,7 +208,7 @@ def test_postgres_composite_key_normalization_constraints() -> None:
                 # Leading apostrophe or whitespace must be blocked by ck_scheme_no_normalized
                 for bad_no in ("'040", " 040", "040 "):
                     sp = conn.begin_nested()
-                    with pytest.raises(IntegrityError):
+                    with pytest.raises((IntegrityError, ProgrammingError)) as exc_info:
                         conn.execute(
                             text(
                                 """
@@ -219,6 +219,14 @@ def test_postgres_composite_key_normalization_constraints() -> None:
                             ),
                             {"id": uuid.uuid4(), "scheme_no": bad_no, "now": now},
                         )
+                    orig = exc_info.value.orig
+                    sqlstate = getattr(orig, "pgcode", None) or getattr(orig, "sqlstate", None)
+                    if sqlstate is None and getattr(orig, "args", None):
+                        first_arg = orig.args[0]
+                        if isinstance(first_arg, dict):
+                            sqlstate = first_arg.get("C")
+                    if sqlstate is not None:
+                        assert sqlstate == "23514"
                     sp.rollback()
             finally:
                 trans.rollback()
