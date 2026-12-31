@@ -342,15 +342,45 @@ def early_close_scheme(
     reason: str,
     cancel: bool = False,
 ) -> Scheme:
-    """CLS-02..06: Supervisor/Admin early close or cancel of a scheme."""
-    if actor.role not in (UserRole.ADMIN, UserRole.CLIENT_SUPERVISOR):
-        raise PermissionError("Forbidden: only Admin or Client Supervisor can early-close")
+    """CLS-02..06: Admin, Client Supervisor, or same-contractor Contractor Supervisor early close."""
+    if actor.role not in (
+        UserRole.ADMIN,
+        UserRole.CLIENT_SUPERVISOR,
+        UserRole.CONTRACTOR_SUPERVISOR,
+    ):
+        raise PermissionError(
+            "Forbidden: only Admin, Client Supervisor, or owning Contractor Supervisor can early-close"
+        )
     if not reason or not reason.strip():
         raise StageTransitionError("Early close requires a non-empty reason")
 
     scheme = db.get(Scheme, scheme_id)
     if scheme is None:
         raise StageTransitionError("Scheme not found")
+
+    open_assignment = db.scalar(
+        select(SchemeAssignment).where(
+            SchemeAssignment.scheme_id == scheme.id,
+            SchemeAssignment.status == "OPEN",
+        )
+    )
+
+    if actor.role == UserRole.CONTRACTOR_SUPERVISOR:
+        if open_assignment is not None:
+            assert_contractor_scope(
+                actor.role, actor.contractor_id, open_assignment.contractor_id
+            )
+        else:
+            latest_assignment = db.scalar(
+                select(SchemeAssignment)
+                .where(SchemeAssignment.scheme_id == scheme.id)
+                .order_by(SchemeAssignment.assignment_seq.desc())
+            )
+            target_contractor_id = (
+                latest_assignment.contractor_id if latest_assignment is not None else None
+            )
+            assert_contractor_scope(actor.role, actor.contractor_id, target_contractor_id)
+
     if scheme.lifecycle_status in ("CLOSED", "CANCELLED"):
         raise StageTransitionError(f"Scheme is already {scheme.lifecycle_status}")
 
@@ -360,12 +390,6 @@ def early_close_scheme(
     scheme.closed_reason = reason.strip()
     scheme.closed_by_user_id = actor.id
 
-    open_assignment = db.scalar(
-        select(SchemeAssignment).where(
-            SchemeAssignment.scheme_id == scheme.id,
-            SchemeAssignment.status == "OPEN",
-        )
-    )
     if open_assignment is not None:
         open_assignment.status = "CLOSED"
         open_assignment.is_read_only = True

@@ -188,3 +188,73 @@ def test_auto_close_and_early_close_and_correction_request(db_session) -> None:
         _, auto_closed = end_stage(db_session, scheme_stage_id=st.id, actor=contractor_a)
     assert auto_closed is True
     assert scheme_2001.lifecycle_status == "CLOSED"
+
+
+def test_cls02_early_close_contractor_supervisor_rbac(db_session) -> None:
+    from app.db.models import AuditLog
+
+    scheme, assignment, _ = _setup_040_scheme(db_session)
+    contractor_a_sup = db_session.scalar(
+        select(User).where(User.username == "contractor_a_sup")
+    )
+    contractor_a_user = db_session.scalar(
+        select(User).where(User.username == "contractor_a_user")
+    )
+    viewer = db_session.scalar(select(User).where(User.username == "viewer"))
+    import_op = db_session.scalar(select(User).where(User.username == "import_op"))
+
+    # Non-supervisor roles are rejected
+    for actor in (contractor_a_user, viewer, import_op):
+        with pytest.raises(PermissionError):
+            early_close_scheme(
+                db_session,
+                scheme_id=scheme.id,
+                actor=actor,
+                reason="Unauthorized attempt",
+            )
+
+    # Same-company CONTRACTOR_SUPERVISOR can early-close
+    closed = early_close_scheme(
+        db_session,
+        scheme_id=scheme.id,
+        actor=contractor_a_sup,
+        reason="Site access revoked by municipality",
+    )
+    assert closed.lifecycle_status == "CLOSED"
+    assert closed.closed_reason == "Site access revoked by municipality"
+    assert closed.closed_by_user_id == contractor_a_sup.id
+    assert assignment.is_read_only is True
+    db_session.flush()
+    audit = db_session.scalar(
+        select(AuditLog).where(
+            AuditLog.scheme_id == scheme.id,
+            AuditLog.action == "SCHEME_EARLY_CLOSED",
+        )
+    )
+    assert audit is not None
+    assert audit.actor_username == "contractor_a_sup"
+    assert audit.details["reason"] == "Site access revoked by municipality"
+
+    # Cross-company CONTRACTOR_SUPERVISOR is rejected on an open scheme owned by C-BETA
+    scheme_2001 = db_session.scalar(
+        select(Scheme).where(Scheme.scheme_no == "2001", Scheme.scheme_type == "440")
+    )
+    assign_2001 = db_session.scalar(
+        select(SchemeAssignment).where(SchemeAssignment.scheme_id == scheme_2001.id)
+    )
+    from app.db.models import Contractor
+
+    beta = db_session.scalar(select(Contractor).where(Contractor.code == "C-BETA"))
+    assign_2001.contractor_id = beta.id
+    assign_2001.contractor_code = beta.code
+    assign_2001.contractor_name = beta.name
+    db_session.flush()
+
+    with pytest.raises(PermissionError):
+        early_close_scheme(
+            db_session,
+            scheme_id=scheme_2001.id,
+            actor=contractor_a_sup,
+            reason="Cross-company attempt",
+        )
+    assert scheme_2001.lifecycle_status == "OPEN"
