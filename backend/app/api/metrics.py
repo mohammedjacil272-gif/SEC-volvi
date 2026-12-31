@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import datetime
+from dataclasses import dataclass
+from datetime import date, datetime
 from io import BytesIO
 from typing import Any
 
@@ -65,15 +66,115 @@ def _load_scoped_schemes(db: Session, actor: User) -> list[Scheme]:
     return list(db.scalars(stmt).all())
 
 
+@dataclass
+class DashboardFilters:
+    scheme_type: str | None = None
+    contractor_code: str | None = None
+    district: str | None = None
+    current_stage: str | None = None
+    scheme_status: str | None = None
+    created_from: str | None = None
+    created_to: str | None = None
+    stage_start_from: str | None = None
+    stage_start_to: str | None = None
+
+
+def _parse_iso_date(raw: str | None) -> date | None:
+    if not raw or not raw.strip():
+        return None
+    try:
+        return date.fromisoformat(raw.strip())
+    except ValueError:
+        return None
+
+
+def _matches_filters(scheme: Scheme, filters: DashboardFilters | None) -> bool:
+    if filters is None:
+        return True
+    if filters.scheme_type and scheme.scheme_type.strip().upper() != filters.scheme_type.strip().upper():
+        return False
+    if filters.scheme_status and scheme.lifecycle_status.strip().upper() != filters.scheme_status.strip().upper():
+        return False
+    if filters.district:
+        loc = (scheme.location or "").lower()
+        if filters.district.strip().lower() not in loc:
+            return False
+
+    c_from = _parse_iso_date(filters.created_from)
+    c_to = _parse_iso_date(filters.created_to)
+    if c_from or c_to:
+        created_day = to_riyadh(scheme.created_at).date()
+        if c_from and created_day < c_from:
+            return False
+        if c_to and created_day > c_to:
+            return False
+
+    latest = (
+        max(scheme.assignments, key=lambda a: a.assignment_seq)
+        if scheme.assignments
+        else None
+    )
+    if filters.contractor_code:
+        if latest is None or latest.contractor_code.strip().upper() != filters.contractor_code.strip().upper():
+            return False
+    if filters.current_stage:
+        target = filters.current_stage.strip().upper()
+        if latest is None or target not in [c.upper() for c in get_current_stage_codes(latest)]:
+            return False
+
+    s_from = _parse_iso_date(filters.stage_start_from)
+    s_to = _parse_iso_date(filters.stage_start_to)
+    if s_from or s_to:
+        if latest is None:
+            return False
+        matched = False
+        for st in latest.stages:
+            if st.is_removed or st.started_at is None:
+                continue
+            st_day = to_riyadh(st.started_at).date()
+            if (s_from is None or st_day >= s_from) and (s_to is None or st_day <= s_to):
+                matched = True
+                break
+        if not matched:
+            return False
+
+    return True
+
+
+def _dashboard_filters_dep(
+    scheme_type: str | None = Query(default=None),
+    contractor_code: str | None = Query(default=None),
+    district: str | None = Query(default=None),
+    current_stage: str | None = Query(default=None),
+    scheme_status: str | None = Query(default=None),
+    created_from: str | None = Query(default=None),
+    created_to: str | None = Query(default=None),
+    stage_start_from: str | None = Query(default=None),
+    stage_start_to: str | None = Query(default=None),
+) -> DashboardFilters:
+    return DashboardFilters(
+        scheme_type=scheme_type,
+        contractor_code=contractor_code,
+        district=district,
+        current_stage=current_stage,
+        scheme_status=scheme_status,
+        created_from=created_from,
+        created_to=created_to,
+        stage_start_from=stage_start_from,
+        stage_start_to=stage_start_to,
+    )
+
+
 def _compute_analytics(
     db: Session,
     actor: User,
     *,
     threshold_hours: float,
+    filters: DashboardFilters | None = None,
     as_of: datetime | None = None,
 ) -> dict[str, Any]:
     now = ensure_utc(as_of) if as_of else utc_now_minute()
-    schemes = _load_scoped_schemes(db, actor)
+    schemes = [s for s in _load_scoped_schemes(db, actor) if _matches_filters(s, filters)]
 
     total_schemes = len(schemes)
     open_count = 0
@@ -346,94 +447,103 @@ def _compute_analytics(
 @router.get("/kpis")
 def get_kpis(
     threshold_hours: float | None = Query(default=None, ge=0),
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> dict[str, Any]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, threshold_hours)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, threshold_hours), filters=filters
     )["kpis"]
 
 
 @router.get("/schemes-by-stage")
 def get_schemes_by_stage(
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, None)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, None), filters=filters
     )["schemes_by_stage"]
 
 
 @router.get("/avg-stage-duration")
 def get_avg_stage_duration(
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, None)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, None), filters=filters
     )["avg_stage_duration"]
 
 
 @router.get("/idle-gaps")
 def get_idle_gaps(
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, None)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, None), filters=filters
     )["idle_gaps"]
 
 
 @router.get("/idle-exceptions")
 def get_idle_exceptions(
     threshold_hours: float | None = Query(default=None, ge=0),
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, threshold_hours)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, threshold_hours), filters=filters
     )["idle_exceptions"]
 
 
 @router.get("/contractor-comparison")
 def get_contractor_comparison(
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, None)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, None), filters=filters
     )["contractor_comparison"]
 
 
 @router.get("/daily-intake")
 def get_daily_intake(
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, None)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, None), filters=filters
     )["daily_intake"]
 
 
 @router.get("/aging-bands")
 def get_aging_bands(
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[dict[str, Any]]:
     return _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, None)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, None), filters=filters
     )["aging_bands"]
 
 
 @router.get("/export.xlsx")
 def export_dashboard_xlsx(
     threshold_hours: float | None = Query(default=None, ge=0),
+    filters: DashboardFilters = Depends(_dashboard_filters_dep),
     actor: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     """Export all FR-4/5 dashboard analytics as a multi-sheet .xlsx workbook."""
     data = _compute_analytics(
-        db, actor, threshold_hours=_get_idle_threshold_hours(db, threshold_hours)
+        db, actor, threshold_hours=_get_idle_threshold_hours(db, threshold_hours), filters=filters
     )
 
     wb = Workbook()

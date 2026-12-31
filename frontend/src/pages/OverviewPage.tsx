@@ -27,7 +27,7 @@ import { AnimatedNumber } from '../components/motion/AnimatedNumber'
 import { useAuth } from '../context/AuthContext'
 import { dashboardApi } from '../lib/dashboardApi'
 import { isContractorRole } from '../types/auth'
-import type { DashboardSnapshot } from '../types/dashboard'
+import type { DashboardFilters, DashboardSnapshot } from '../types/dashboard'
 
 const AUTO_REFRESH_MS = 60_000
 
@@ -47,6 +47,7 @@ export default function OverviewPage() {
   const contractor = isContractorRole(user?.role)
 
   const [thresholdHours, setThresholdHours] = useState(48)
+  const [filters, setFilters] = useState<DashboardFilters>({})
   const [data, setData] = useState<DashboardSnapshot | null>(null)
   const [isLoading, setIsLoading] = useState(true)
   const [isRefreshing, setIsRefreshing] = useState(false)
@@ -66,6 +67,7 @@ export default function OverviewPage() {
         const snapshot = await dashboardApi.fetchAll(
           thresholdHours,
           opts?.signal,
+          filters,
         )
         setData(snapshot)
       } catch (err) {
@@ -91,7 +93,7 @@ export default function OverviewPage() {
         }
       }
     },
-    [thresholdHours],
+    [thresholdHours, filters],
   )
 
   useEffect(() => {
@@ -111,7 +113,7 @@ export default function OverviewPage() {
     setExportError(null)
     setIsExporting(true)
     try {
-      await dashboardApi.exportXlsx(thresholdHours)
+      await dashboardApi.exportXlsx(thresholdHours, filters)
     } catch {
       setExportError('Failed to export dashboard metrics (.xlsx).')
     } finally {
@@ -135,6 +137,91 @@ export default function OverviewPage() {
 
   return (
     <div className="animate-reveal flex flex-col gap-gutter-lg">
+      {/* Global Filter Bar (applies to every dashboard widget) */}
+      <section className="border border-light-outline-variant rounded-xs bg-light-surface p-gutter-md flex flex-wrap items-center gap-gutter-sm">
+        <input
+          type="text"
+          value={filters.scheme_type ?? ''}
+          onChange={(e) => setFilters((f) => ({ ...f, scheme_type: e.target.value }))}
+          placeholder="Scheme type"
+          className="h-8 w-32 rounded-xs border border-light-outline-variant px-2 font-mono text-mono-sm"
+        />
+        {!contractor && (
+          <input
+            type="text"
+            value={filters.contractor_code ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, contractor_code: e.target.value }))}
+            placeholder="Contractor code"
+            className="h-8 w-36 rounded-xs border border-light-outline-variant px-2 font-mono text-mono-sm"
+          />
+        )}
+        <input
+          type="text"
+          value={filters.district ?? ''}
+          onChange={(e) => setFilters((f) => ({ ...f, district: e.target.value }))}
+          placeholder="District / area"
+          className="h-8 w-36 rounded-xs border border-light-outline-variant px-2 font-mono text-mono-sm"
+        />
+        <input
+          type="text"
+          value={filters.current_stage ?? ''}
+          onChange={(e) => setFilters((f) => ({ ...f, current_stage: e.target.value }))}
+          placeholder="Stage code"
+          className="h-8 w-28 rounded-xs border border-light-outline-variant px-2 font-mono text-mono-sm"
+        />
+        <select
+          value={filters.scheme_status ?? ''}
+          onChange={(e) => setFilters((f) => ({ ...f, scheme_status: e.target.value }))}
+          className="h-8 rounded-xs border border-light-outline-variant bg-light-surface px-2 font-mono text-mono-sm"
+        >
+          <option value="">All Statuses</option>
+          <option value="OPEN">OPEN</option>
+          <option value="CLOSED">CLOSED</option>
+          <option value="CANCELLED">CANCELLED</option>
+        </select>
+        <label className="inline-flex items-center gap-1 font-mono text-[10px] text-light-on-surface-variant">
+          Created
+          <input
+            type="date"
+            value={filters.created_from ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, created_from: e.target.value }))}
+            className="h-8 rounded-xs border border-light-outline-variant px-1.5 font-mono text-mono-sm text-light-on-surface"
+          />
+          <span>–</span>
+          <input
+            type="date"
+            value={filters.created_to ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, created_to: e.target.value }))}
+            className="h-8 rounded-xs border border-light-outline-variant px-1.5 font-mono text-mono-sm text-light-on-surface"
+          />
+        </label>
+        <label className="inline-flex items-center gap-1 font-mono text-[10px] text-light-on-surface-variant">
+          Stage start
+          <input
+            type="date"
+            value={filters.stage_start_from ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, stage_start_from: e.target.value }))}
+            className="h-8 rounded-xs border border-light-outline-variant px-1.5 font-mono text-mono-sm text-light-on-surface"
+          />
+          <span>–</span>
+          <input
+            type="date"
+            value={filters.stage_start_to ?? ''}
+            onChange={(e) => setFilters((f) => ({ ...f, stage_start_to: e.target.value }))}
+            className="h-8 rounded-xs border border-light-outline-variant px-1.5 font-mono text-mono-sm text-light-on-surface"
+          />
+        </label>
+        {Object.values(filters).some(Boolean) && (
+          <button
+            type="button"
+            onClick={() => setFilters({})}
+            className="h-8 px-2.5 rounded-xs border border-light-outline-variant font-mono text-[11px] text-light-on-surface hover:bg-light-surface-container-low"
+          >
+            Clear
+          </button>
+        )}
+      </section>
+
       {/* Page Title, Context & Actions */}
       <header className="flex flex-wrap items-center justify-between gap-gutter-md">
         <div>

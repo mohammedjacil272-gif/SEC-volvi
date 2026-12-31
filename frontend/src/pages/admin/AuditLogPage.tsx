@@ -9,6 +9,8 @@ export default function AuditLogPage() {
   const [action, setAction] = useState('')
   const [entityType, setEntityType] = useState('')
   const [actorUsername, setActorUsername] = useState('')
+  const [dateFrom, setDateFrom] = useState('')
+  const [dateTo, setDateTo] = useState('')
   const [limit] = useState(50)
   const [offset, setOffset] = useState(0)
 
@@ -20,7 +22,15 @@ export default function AuditLogPage() {
     setError(null)
     try {
       const data = await adminApi.queryAuditLog(
-        { action, entity_type: entityType, actor_username: actorUsername, limit, offset },
+        {
+          action,
+          entity_type: entityType,
+          actor_username: actorUsername,
+          date_from: dateFrom,
+          date_to: dateTo,
+          limit,
+          offset,
+        },
         signal,
       )
       setEntries(data)
@@ -30,7 +40,7 @@ export default function AuditLogPage() {
     } finally {
       if (!signal?.aborted) setIsLoading(false)
     }
-  }, [action, entityType, actorUsername, limit, offset])
+  }, [action, entityType, actorUsername, dateFrom, dateTo, limit, offset])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -86,7 +96,21 @@ export default function AuditLogPage() {
           value={actorUsername}
           onChange={(e) => { setActorUsername(e.target.value); setOffset(0) }}
           placeholder="Actor username"
-          className="h-8 w-48 rounded-xs border border-light-outline-variant px-2.5 font-mono text-mono-sm"
+          className="h-8 w-44 rounded-xs border border-light-outline-variant px-2.5 font-mono text-mono-sm"
+        />
+        <input
+          type="date"
+          aria-label="Date from"
+          value={dateFrom}
+          onChange={(e) => { setDateFrom(e.target.value); setOffset(0) }}
+          className="h-8 rounded-xs border border-light-outline-variant px-2 font-mono text-mono-sm"
+        />
+        <input
+          type="date"
+          aria-label="Date to"
+          value={dateTo}
+          onChange={(e) => { setDateTo(e.target.value); setOffset(0) }}
+          className="h-8 rounded-xs border border-light-outline-variant px-2 font-mono text-mono-sm"
         />
       </section>
 
