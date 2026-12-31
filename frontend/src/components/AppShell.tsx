@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import { AnimatePresence, motion } from 'motion/react'
 import { LogOut, Menu, ShieldCheck, X } from 'lucide-react'
 import saudiEnergyLogo from '../assets/saudi-energy-logo.jpg'
 import {
@@ -235,30 +236,42 @@ export function AppShell() {
       </aside>
 
       {/* Mobile Navigation Drawer */}
-      {mobileOpen && (
-        <div
-          className="fixed inset-0 z-50 lg:hidden flex"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Mobile Navigation"
-        >
+      <AnimatePresence>
+        {mobileOpen && (
           <div
-            className="animate-backdrop-enter fixed inset-0 bg-deep-slate/40"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="animate-drawer-enter relative w-72 max-w-[85vw] bg-light-surface h-full border-r border-light-outline-variant flex flex-col z-10">
-            <button
-              type="button"
+            className="fixed inset-0 z-50 lg:hidden flex"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile Navigation"
+          >
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 bg-deep-slate/40"
               onClick={() => setMobileOpen(false)}
-              aria-label="Close navigation menu"
-              className="absolute top-4 right-3 p-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low"
+            />
+            <motion.div
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+              className="relative w-72 max-w-[85vw] bg-light-surface h-full border-r border-light-outline-variant flex flex-col z-10"
             >
-              <X className="w-4 h-4" aria-hidden="true" />
-            </button>
-            {sidebarContent(() => setMobileOpen(false))}
+              <button
+                type="button"
+                onClick={() => setMobileOpen(false)}
+                aria-label="Close navigation menu"
+                className="absolute top-4 right-3 p-1.5 rounded text-light-on-surface-variant hover:bg-light-surface-container-low"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+              {sidebarContent(() => setMobileOpen(false))}
+            </motion.div>
           </div>
-        </div>
-      )}
+        )}
+      </AnimatePresence>
 
       {/* Main Content Column */}
       <div className="flex-1 flex flex-col min-w-0">
@@ -330,9 +343,17 @@ export function AppShell() {
         </header>
 
         <main className="flex-1 p-page-margin">
-          <div key={location.pathname} className="animate-page">
-            <Outlet />
-          </div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={location.pathname}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -4 }}
+              transition={{ duration: 0.2, ease: [0.2, 0, 0, 1] }}
+            >
+              <Outlet />
+            </motion.div>
+          </AnimatePresence>
         </main>
       </div>
     </div>
