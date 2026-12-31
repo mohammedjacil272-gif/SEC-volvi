@@ -17,6 +17,12 @@ from app.db.models import (
     User,
 )
 from app.db.session import get_session_factory
+from app.seeds.uds_catalog import (
+    UDS_ACTION_CODES,
+    UDS_CATALOG_ANOMALIES,
+    UDS_MASTER_SCHEME_TYPES,
+    UDS_SEQUENCE_ONLY_SCHEME_TYPES,
+)
 
 STAGES_S01_S31: list[tuple[str, str, int, bool, str]] = [
     ("S01", "Scheme Received & Registered", 2, True, "Initiation"),
@@ -140,18 +146,60 @@ def seed_stages(db: Session) -> dict[str, Stage]:
 
 
 def seed_scheme_types(db: Session, stages_by_code: dict[str, Stage]) -> None:
-    """Idempotently seed temporary scheme_type templates and their stage mappings."""
+    """Idempotently seed temporary scheme_type templates and normalized Arabic UDS catalog."""
+    uds_by_code = {
+        ref.code: ref for ref in (*UDS_MASTER_SCHEME_TYPES, *UDS_SEQUENCE_ONLY_SCHEME_TYPES)
+    }
+
+    # Build unified list preserving existing 801, 802, 440, 901-912 plus UDS catalog codes
+    seen_codes: set[str] = set()
+    entries: list[tuple[str, str]] = []
     for code, name in SCHEME_TYPE_CODES:
+        seen_codes.add(code)
+        entries.append((code, name))
+    for ref in (*UDS_MASTER_SCHEME_TYPES, *UDS_SEQUENCE_ONLY_SCHEME_TYPES):
+        if ref.code not in seen_codes:
+            seen_codes.add(ref.code)
+            entries.append((ref.code, ref.name_en))
+
+    for code, default_name in entries:
+        ref = uds_by_code.get(code)
         st = db.scalar(select(SchemeType).where(SchemeType.code == code))
+        std_days = ref.standard_days if ref else 30
+        name_ar = ref.name_ar if ref else None
+        is_seq_only = ref.is_sequence_only if ref else False
+        catalog_src = "uds_09_09_2026_reference" if ref else "spec_section_5_placeholder"
+        catalog_notes = (
+            ref.catalog_notes
+            if ref
+            else "Placeholder 9xx template pending Q1 business sign-off"
+        )
+
         if st is None:
             st = SchemeType(
                 code=code,
-                name=name,
+                name=ref.name_en if ref else default_name,
+                name_ar=name_ar,
+                standard_days=std_days,
                 is_temporary_template=True,
+                is_sequence_only=is_seq_only,
+                catalog_source=catalog_src,
+                catalog_notes=catalog_notes,
                 is_active=True,
             )
             db.add(st)
             db.flush()
+        else:
+            if st.name_ar is None and name_ar is not None:
+                st.name_ar = name_ar
+            if st.catalog_source is None:
+                st.catalog_source = catalog_src
+            if st.catalog_notes is None:
+                st.catalog_notes = catalog_notes
+            if ref is not None:
+                st.is_sequence_only = is_seq_only
+                if st.standard_days == 30 and std_days != 30:
+                    st.standard_days = std_days
 
         sequence = DEFAULT_TEMPLATE_SEQUENCES.get(code, GENERIC_900_SEQUENCE)
         for stage_code, seq_order, parallel_group in sequence:
@@ -177,7 +225,7 @@ def seed_scheme_types(db: Session, stages_by_code: dict[str, Stage]) -> None:
 
 
 def seed_system_settings(db: Session) -> None:
-    """Idempotently seed Phase 1 system_setting defaults."""
+    """Idempotently seed Phase 1 system_setting defaults and UDS catalog metadata."""
     defaults: list[tuple[str, dict, str]] = [
         ("storage_timezone", {"value": "UTC"}, "Canonical database storage timezone"),
         ("display_timezone", {"value": "Asia/Riyadh"}, "UI and report display timezone"),
@@ -190,6 +238,38 @@ def seed_system_settings(db: Session) -> None:
             "auto_close_on_all_mandatory_done",
             {"enabled": True},
             "CLS-01 auto-close scheme when all mandatory stages complete",
+        ),
+        (
+            "idle_exception_threshold_hours",
+            {"hours": 48, "unit": "hours"},
+            "FR-5 default idle threshold before flagging exception",
+        ),
+        (
+            "overdue_warning_pct",
+            {"percent": 80, "unit": "percent"},
+            "FR-5 amber warning threshold as % of standard_days",
+        ),
+        (
+            "dashboard_refresh_seconds",
+            {"seconds": 60, "unit": "seconds"},
+            "FR-5 live dashboard refresh interval",
+        ),
+        (
+            "uds_reference_catalog_metadata",
+            {
+                **UDS_CATALOG_ANOMALIES,
+                "action_codes": [
+                    {
+                        "code": a.code,
+                        "name_ar": a.name_ar,
+                        "declared_in_master_table": a.declared_in_master_table,
+                        "notes": a.notes,
+                    }
+                    for a in UDS_ACTION_CODES
+                ],
+                "is_temporary_template": True,
+            },
+            "Normalized Arabic UDS reference catalog anomalies and Q1/Q4 placeholder status",
         ),
     ]
     for key, value, desc in defaults:

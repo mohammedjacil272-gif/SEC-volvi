@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import uuid
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import create_engine, text
@@ -162,6 +163,191 @@ def test_postgres_partial_unique_index_and_scheme_composite_key() -> None:
                         {"id": uuid.uuid4(), "scheme_id": scheme_id, "now": now},
                     )
                 savepoint2.rollback()
+            finally:
+                trans.rollback()
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_composite_key_normalization_constraints() -> None:
+    pg_url = _get_pg_url()
+    if not pg_url:
+        pytest.skip("Set DATABASE_URL or TEST_POSTGRES_URL to a PostgreSQL URL to run")
+
+    engine = create_engine(pg_url, future=True)
+    try:
+        with engine.connect() as conn:
+            trans = conn.begin()
+            now = utc_now_minute()
+            try:
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO scheme_type (
+                            id, code, name, standard_days, is_temporary_template, is_active, created_at, updated_at
+                        ) VALUES (:id, '801', 'Test 801', 25, true, true, :now, :now)
+                        ON CONFLICT (code) DO NOTHING
+                        """
+                    ),
+                    {"id": uuid.uuid4(), "now": now},
+                )
+                # "040" and "40" are distinct text keys
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO scheme (
+                            id, scheme_no, scheme_type, lifecycle_status, created_at, updated_at
+                        ) VALUES (:id1, '040', '801', 'OPEN', :now, :now),
+                                 (:id2, '40', '801', 'OPEN', :now, :now)
+                        """
+                    ),
+                    {"id1": uuid.uuid4(), "id2": uuid.uuid4(), "now": now},
+                )
+
+                # Leading apostrophe or whitespace must be blocked by ck_scheme_no_normalized
+                for bad_no in ("'040", " 040", "040 "):
+                    sp = conn.begin_nested()
+                    with pytest.raises(IntegrityError):
+                        conn.execute(
+                            text(
+                                """
+                                INSERT INTO scheme (
+                                    id, scheme_no, scheme_type, lifecycle_status, created_at, updated_at
+                                ) VALUES (:id, :scheme_no, '801', 'OPEN', :now, :now)
+                                """
+                            ),
+                            {"id": uuid.uuid4(), "scheme_no": bad_no, "now": now},
+                        )
+                    sp.rollback()
+            finally:
+                trans.rollback()
+    finally:
+        engine.dispose()
+
+
+@pytest.mark.postgres
+def test_postgres_fr4_metric_views_interval_union_and_overdue() -> None:
+    pg_url = _get_pg_url()
+    if not pg_url:
+        pytest.skip("Set DATABASE_URL or TEST_POSTGRES_URL to a PostgreSQL URL to run")
+
+    engine = create_engine(pg_url, future=True)
+    try:
+        with engine.connect() as conn:
+            trans = conn.begin()
+            scheme_id = uuid.uuid4()
+            asgn_id = uuid.uuid4()
+            t0 = datetime(2026, 11, 1, 8, 0, tzinfo=timezone.utc)
+            try:
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO scheme_type (
+                            id, code, name, standard_days, is_temporary_template, is_active, created_at, updated_at
+                        ) VALUES (:id, '902', 'Test 902', 10, true, true, :now, :now)
+                        ON CONFLICT (code) DO UPDATE SET standard_days = 10
+                        """
+                    ),
+                    {"id": uuid.uuid4(), "now": t0},
+                )
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO scheme (
+                            id, scheme_no, scheme_type, lifecycle_status, closed_at, created_at, updated_at
+                        ) VALUES (:id, 'PG-FR4-001', '902', 'CLOSED', :closed_at, :t0, :t0)
+                        """
+                    ),
+                    {"id": scheme_id, "closed_at": t0 + timedelta(days=12), "t0": t0},
+                )
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO scheme_assignment (
+                            id, scheme_id, contractor_code, contractor_name,
+                            assignment_seq, status, is_read_only, assigned_at, closed_at, close_reason
+                        ) VALUES (
+                            :id, :scheme_id, 'C-ALPHA', 'Alpha',
+                            1, 'CLOSED', true, :t0, :closed_at, 'AUTO_CLOSE'
+                        )
+                        """
+                    ),
+                    {"id": asgn_id, "scheme_id": scheme_id, "t0": t0, "closed_at": t0 + timedelta(days=12)},
+                )
+                # Parallel overlapping stages:
+                # S26: day 0..7 (7d), S04: day 2..10 (8d) -> union [0,10] = 10d active, 15d effort
+                # Idle gap: day 10..12 (2d) when assignment closed at day 12
+                # Also S01: 5h same-day? No, let's keep exact 10d active, 15d effort, 2d idle, 12d lifecycle
+                # Plus check minute precision on S26 (7d, standard_days=5 -> overdue by 2d)
+                conn.execute(
+                    text(
+                        """
+                        INSERT INTO scheme_stage (
+                            id, assignment_id, stage_code, stage_name, sequence_order,
+                            parallel_group, standard_days, is_mandatory, is_inserted, is_removed,
+                            status, started_at, ended_at, created_at, updated_at
+                        ) VALUES
+                        (:id1, :asgn_id, 'S26', 'Stage 26', 1, 'P1', 5, true, false, false, 'COMPLETED', :s1, :e1, :t0, :t0),
+                        (:id2, :asgn_id, 'S04', 'Stage 04', 1, 'P1', 10, true, false, false, 'COMPLETED', :s2, :e2, :t0, :t0)
+                        """
+                    ),
+                    {
+                        "id1": uuid.uuid4(),
+                        "id2": uuid.uuid4(),
+                        "asgn_id": asgn_id,
+                        "s1": t0,
+                        "e1": t0 + timedelta(days=7),
+                        "s2": t0 + timedelta(days=2),
+                        "e2": t0 + timedelta(days=10),
+                        "t0": t0,
+                    },
+                )
+
+                stage_rows = conn.execute(
+                    text(
+                        """
+                        SELECT stage_code, duration_minutes, duration_formatted, is_overdue, overdue_days
+                        FROM v_scheme_stage_metrics
+                        WHERE assignment_id = :asgn_id
+                        ORDER BY stage_code
+                        """
+                    ),
+                    {"asgn_id": asgn_id},
+                ).mappings().all()
+                assert len(stage_rows) == 2
+                by_code = {r["stage_code"]: r for r in stage_rows}
+                assert by_code["S04"]["duration_minutes"] == 8 * 1440
+                assert by_code["S04"]["duration_formatted"] == "8 d 0 h"
+                assert by_code["S04"]["is_overdue"] is False
+                assert by_code["S26"]["duration_minutes"] == 7 * 1440
+                assert by_code["S26"]["is_overdue"] is True
+                assert by_code["S26"]["overdue_days"] == 2
+
+                scheme_row = conn.execute(
+                    text(
+                        """
+                        SELECT active_minutes, idle_minutes, lifecycle_minutes, effort_minutes,
+                               active_formatted, idle_formatted, lifecycle_formatted, effort_formatted,
+                               is_overdue, overdue_days, evaluated_at
+                        FROM v_scheme_metrics
+                        WHERE assignment_id = :asgn_id
+                        """
+                    ),
+                    {"asgn_id": asgn_id},
+                ).mappings().one()
+                assert scheme_row["active_minutes"] == 10 * 1440
+                assert scheme_row["idle_minutes"] == 2 * 1440
+                assert scheme_row["lifecycle_minutes"] == 12 * 1440
+                assert scheme_row["effort_minutes"] == 15 * 1440
+                assert scheme_row["lifecycle_minutes"] == scheme_row["active_minutes"] + scheme_row["idle_minutes"]
+                assert scheme_row["active_formatted"] == "10 d 0 h"
+                assert scheme_row["idle_formatted"] == "2 d 0 h"
+                assert scheme_row["lifecycle_formatted"] == "12 d 0 h"
+                assert scheme_row["effort_formatted"] == "15 d 0 h"
+                assert scheme_row["is_overdue"] is True
+                assert scheme_row["overdue_days"] == 2
+                assert scheme_row["evaluated_at"] is not None
             finally:
                 trans.rollback()
     finally:
