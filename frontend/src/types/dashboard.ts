@@ -81,6 +81,18 @@ export interface AgingBandItem {
   count: number
 }
 
+export interface DashboardFilters {
+  scheme_type?: string
+  contractor_code?: string
+  district?: string
+  current_stage?: string
+  scheme_status?: string
+  created_from?: string
+  created_to?: string
+  stage_start_from?: string
+  stage_start_to?: string
+}
+
 export interface DashboardSnapshot {
   kpis: DashboardKpis
   schemesByStage: SchemesByStageItem[]

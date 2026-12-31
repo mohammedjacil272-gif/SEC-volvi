@@ -18,6 +18,7 @@ export interface StageMasterCreate {
   name: string
   default_standard_days: number
   default_is_mandatory: boolean
+  is_active?: boolean
   category?: string | null
   description?: string | null
 }
@@ -26,6 +27,7 @@ export interface StageMasterUpdate {
   name?: string | null
   default_standard_days?: number | null
   default_is_mandatory?: boolean | null
+  is_active?: boolean | null
   category?: string | null
   description?: string | null
 }
@@ -65,6 +67,8 @@ export interface AuditLogQueryParams {
   entity_id?: string
   scheme_id?: string
   actor_username?: string
+  date_from?: string
+  date_to?: string
   limit?: number
   offset?: number
 }

@@ -60,6 +60,7 @@ class Stage(Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     default_standard_days: Mapped[int] = mapped_column(Integer, nullable=False, default=5)
     default_is_mandatory: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     category: Mapped[str | None] = mapped_column(String(64), nullable=True)
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
